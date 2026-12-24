@@ -1,0 +1,114 @@
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+$env:PATH="$env:LOCALAPPDATA\Microsoft\WindowsApps;$env:PATH"
+function Find-MuseWinget {
+    $pkg=Get-AppxPackage -Name Microsoft.DesktopAppInstaller -ErrorAction SilentlyContinue | Select-Object -First 1
+    $paths=@("$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe")
+    if($pkg){$paths+=Join-Path $pkg.InstallLocation 'winget.exe'}
+    foreach($item in $paths){
+        if(Test-Path -LiteralPath $item){
+            try{
+                $version= & $item --version 2>$null
+                if($LASTEXITCODE -eq 0 -and $version -match '^v?\d+\.'){return $item}
+            }catch{}
+        }
+    }
+}
+function Get-MusePackage($folder,$name,$sha){
+    $dest=Join-Path $folder $name
+    $url="https://github.com/microsoft/winget-cli/releases/download/v1.30.320/$name"
+    if(!(Test-Path -LiteralPath $dest)){
+        Write-Host "Downloading Microsoft $name ..."
+        $curl="$env:SystemRoot\System32\curl.exe"
+        if(Test-Path $curl){
+            & $curl --fail --show-error --location --proto '=https' --retry 2 --connect-timeout 30 --max-time 900 --output $dest $url
+            if($LASTEXITCODE){throw "Download failed for $name (curl $LASTEXITCODE)"}
+        }else{
+            [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+            Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $dest -TimeoutSec 900
+        }
+    }
+    if((Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash -ne $sha){throw "SHA256 mismatch: $name"}
+    return $dest
+}
+function Install-MuseWinget {
+    $found=Find-MuseWinget
+    if($found){return $found}
+    Write-Host "WinGet missing or unavailable. Registering Microsoft App Installer..."
+    try{
+        Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Stop
+    }catch{}
+    $found=Find-MuseWinget
+    if($found){return $found}
+    $arch=if($env:PROCESSOR_ARCHITEW6432){$env:PROCESSOR_ARCHITEW6432}else{$env:PROCESSOR_ARCHITECTURE}
+    $arch=switch($arch){'AMD64'{'x64'} 'ARM64'{'arm64'} 'x86'{'x86'} default{throw "Unknown CPU architecture: $arch"}}
+    $folder=Join-Path ([IO.Path]::GetTempPath()) ('MuseWinget-'+[guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $folder | Out-Null
+    try{
+        $zip=Get-MusePackage $folder 'DesktopAppInstaller_Dependencies.zip' '30201a7a84d2204ec2f22729794f86f726cde5c6f33437d1e54a2bc113b500a0'
+        $bundle=Get-MusePackage $folder 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle' 'b2e5161a4e767b18965712a709ddb1b9c01e277a315deb0e125637fa2e627a3c'
+        Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $folder 'deps')
+        $deps=@(Get-ChildItem -LiteralPath (Join-Path $folder "deps\$arch") -Filter '*.appx' -File | Sort-Object @{Expression={if($_.Name -like "Microsoft.VCLibs.140.00_*"){0}elseif($_.Name -like "Microsoft.VCLibs*"){1}else{2}}})
+        if($deps.Count -ne 3){throw "Missing WinGet dependencies for $arch"}
+        foreach($dep in $deps){
+            if($dep.BaseName -notmatch '^(.+)_([\d.]+)_[a-zA-Z0-9]+$'){throw "Unexpected dependency filename"}
+            $id=$Matches[1];$v=[version]$Matches[2]
+            $current=Get-AppxPackage -Name $id | Where-Object { $_.Architecture -eq $arch -and [version]$_.Version -ge $v }
+            if(!$current){Add-AppxPackage -Path $dep.FullName -ErrorAction Stop}
+        }
+        Add-AppxPackage -Path $bundle -ErrorAction Stop
+    }finally{
+        $checked=(Resolve-Path -LiteralPath $folder).Path
+        if(([IO.Path]::GetDirectoryName($checked) -eq [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')) -and ([IO.Path]::GetFileName($checked) -match '^MuseWinget-[a-f0-9]{32}$')){
+            Remove-Item -LiteralPath $checked -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+    for($i=0;$i -lt 15;$i++){
+        $found=Find-MuseWinget
+        if($found){return $found}
+        Start-Sleep -Seconds 1
+    }
+    throw "WinGet is unavailable. Check App Installer registration or Windows policy."
+}
+function Find-MusePython {
+    $candidates=@("$env:LOCALAPPDATA\Programs\Python\Python313\python.exe","$env:ProgramFiles\Python313\python.exe")
+    $launcher=Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if($launcher){
+        try{$exe= & $launcher.Source -3.13 -c 'import sys; print(sys.executable)' 2>$null;if(!$LASTEXITCODE -and $exe){$candidates+=$exe}}catch{}
+    }
+    $candidates+=@(Get-Command python.exe -All -CommandType Application -ErrorAction SilentlyContinue | Where-Object {$_.Source -notlike '*\Microsoft\WindowsApps\*'} | ForEach-Object Source)
+    foreach($path in $candidates){
+        if(Test-Path -LiteralPath $path){
+            try{& $path -I -c 'import sys,venv;sys.exit(sys.version_info[:2]<(3,10))' 2>$null;if(!$LASTEXITCODE){return $path}}catch{}
+        }
+    }
+}
+try{
+    $stage='WinGet'
+    $normal=$env:M2MODE -in @('','--silent',$null)
+    if($normal -or $env:M2MODE -eq '--check-winget'){
+        if($normal){$wg=Install-MuseWinget}else{$wg=Find-MuseWinget}
+        if(!$wg){throw 'WinGet not available'}
+        $env:M2WINGET=$wg
+        Write-Host ("  "+[char]0x2611+"  PASS   WinGet $(& $wg --version)") -ForegroundColor Green
+        if(!$normal){exit 0}
+    }
+    $stage="Python"
+    $python=Find-MusePython
+    if(!$python -and $normal){
+        Write-Host 'Installing Python 3.13 ...'
+        & $wg install --id Python.Python.3.13 --exact --source winget --scope user --silent --disable-interactivity
+        $python=Find-MusePython
+    }
+    if(!$python){throw "Python 3.10 or later required"}
+    Write-Host ("  "+[char]0x2611+"  PASS   $(& $python --version)") -ForegroundColor Green
+    $stage="Muse2API"
+    $code='import os,pathlib,tempfile,zipfile,io,base64,hashlib,runpy,sys; b=base64.b64decode(pathlib.Path(os.environ[''M2SELF'']).read_bytes().replace(bytes([13]),bytes()).split(b''\n::MUSE_PAYLOAD\n'')[-1]);sys.exit(''Invalid installer checksum'') if hashlib.sha256(b).hexdigest()!=''__PAYLOAD_SHA256__'' else None; t=tempfile.TemporaryDirectory();zipfile.ZipFile(io.BytesIO(b)).extractall(t.name);runpy.run_path(t.name+''/install.py'',run_name=''__main__'')'
+    & $python -I -X utf8 -u -c $code
+    $result=$LASTEXITCODE
+    if($result -ne 0){Write-Host ("  "+[char]0x2718+"  FAILED | "+$stage+" | Exit code "+$result) -ForegroundColor Red}
+    exit $result
+}catch{
+    Write-Host ("  "+[char]0x2718+"  FAILED | "+$stage+" | "+$_.Exception.Message) -ForegroundColor Red
+    exit 10
+}

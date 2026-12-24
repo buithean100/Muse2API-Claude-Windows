@@ -1,0 +1,13 @@
+@echo off
+setlocal EnableExtensions DisableDelayedExpansion
+set "M2SELF=%~f0"
+set "M2MODE=%~1"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "$t=[IO.File]::ReadAllText($env:M2SELF);$ps=($t -split '(?m)^::MUSE_INIT\r?$',2)[1] -split '(?m)^::MUSE_PAYLOAD\r?$',2; & ([scriptblock]::Create($ps[0]))"
+set "rc=%errorlevel%"
+if not "%M2MODE%"=="" goto done
+if "%MUSE2API_NONINTERACTIVE%"=="1" goto done
+echo.
+echo Nhan phim bat ky de dong cua so...
+pause >nul
+:done
+exit /b %rc%

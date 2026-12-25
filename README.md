@@ -14,7 +14,22 @@ Bộ cài cộng đồng dành cho Windows 11, kết nối Claude Desktop và Cl
 
 Thực hiện trên máy đã cài Muse2API, bằng tài khoản Windows dùng khi cài đặt. Windows tự thay `%USERPROFILE%` bằng đường dẫn thư mục cá nhân của bạn.
 
-### Cách nhanh nhất
+### Mở Dashboard từ Claude Code (từ v1.1.0)
+
+Nếu đang dùng v1.0.0, tải **file BAT mới** từ [Releases](https://github.com/buithean100/Muse2API-Claude-Windows/releases/latest) và chạy lại trên cùng tài khoản Windows. Sau khi cài xong, khởi động lại Windows để gateway và Claude nạp mã mới, rồi mở phiên Claude Code mới.
+
+1. Gõ `/muse-dashboard`. Bạn cũng có thể nhắn “Mở Dashboard Muse2API giúp tôi”.
+2. Ở bước quyết định hành động (agent decision step), Claude có thể gọi công cụ `muse_open_dashboard` của MCP `muse-ai`. Nếu Claude hỏi quyền dùng công cụ, kiểm tra tên rồi cho phép.
+3. Windows hỏi bạn có muốn mở Dashboard và thay nội dung clipboard bằng Admin Key hay không. Chọn **Yes** để mở tiện ích trên máy, hoặc **No** để hủy.
+4. Tại trang Dashboard cục bộ, bấm vào ô **Admin key**, nhấn **Ctrl + V** rồi chọn **Sign in**.
+
+Công cụ chỉ trả trạng thái cho Claude. Không dán khóa vào chat. Sau khi đăng nhập, bạn có thể sao chép văn bản khác để thay nội dung clipboard.
+
+### Mở từ Desktop
+
+Nhấp đúp **Muse2API Dashboard** trên Desktop. Lối tắt chạy trực tiếp tiện ích sao chép khóa và mở trình duyệt. Nếu chưa thấy lối tắt hoặc Claude chưa nhận công cụ, dùng cách bên dưới.
+
+### Mở bằng Windows + R
 
 1. Nhấn **Windows + R**, dán lệnh sau rồi nhấn **Enter**.
 

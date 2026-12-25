@@ -26,6 +26,42 @@ ADMIN_KEY = os.environ.get("MUSE2API_ADMIN_KEY", "sk-muse2api-admin-secret")
 CONTENT_TYPE_JSON = "application/json"
 
 
+def _confirm_dashboard() -> bool:
+    from ctypes import windll
+    # MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND
+    return windll.user32.MessageBoxW(
+        None,
+        "Mở Dashboard Muse2API và sao chép Admin Key vào clipboard Windows?\n\n"
+        "Nội dung clipboard sẽ bị thay thế. Chỉ dán vào Dashboard trên máy này. "
+        "Nếu bạn không yêu cầu thao tác này, hãy chọn No.",
+        "Muse2API Dashboard", 0x10124
+    ) == 6
+
+
+_dashboard_lock = asyncio.Lock()
+
+
+@mcp.tool()
+async def muse_open_dashboard() -> str:
+    """Open Muse2API Dashboard for 'mở dashboard' or 'lấy admin key Muse2API'.
+    Requires local user confirmation. The Windows launcher handles clipboard
+    locally and this tool only reports status. Never ask for or return the key.
+    """
+    launcher = Path(__file__).resolve().with_name("OPEN_DASHBOARD_COPY_KEY.bat")
+    if os.name != "nt" or not launcher.is_file() or launcher.is_symlink():
+        return "Dashboard launcher unavailable. Check the Muse2API Windows installation."
+    if _dashboard_lock.locked():
+        return "Already waiting for confirmation. Do not request again."
+    async with _dashboard_lock:
+        try:
+            if not await asyncio.to_thread(_confirm_dashboard):
+                return "Cancelled by the user. Stop here and do not retry."
+            os.startfile(str(launcher), cwd=str(launcher.parent))
+        except OSError:
+            return "Could not open Dashboard. Try the Muse2API Dashboard desktop shortcut."
+    return "Launcher started. Paste with Ctrl+V into Admin key on the local Dashboard and choose Sign in."
+
+
 @mcp.tool()
 async def muse_chat(prompt: str, system_prompt: str = "", model: str = "muse-chat") -> str:
     """Send a prompt to muse.ai web chat via muse2api and get the AI completion."""

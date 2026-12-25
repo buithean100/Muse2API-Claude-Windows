@@ -69,5 +69,6 @@ app/src/muse2api/web/extension/popup.html
 app/src/muse2api/web/extension/popup.js
 extras/agents/muse-review.md
 extras/hooks/muse_syntax.py
+extras/skills/muse-dashboard/SKILL.md
 extras/skills/muse-dev/SKILL.md
 install.py

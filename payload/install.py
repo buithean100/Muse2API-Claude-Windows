@@ -189,23 +189,64 @@ def source():
     for p in src.rglob("*"):
         if not p.is_file():continue
         rel=p.relative_to(src);target=root/rel
-        if target.exists() and rel.as_posix() not in ["muse_mcp_server.py","claude_muse_stdio.py","src/muse2api/api/routes/messages.py","src/muse2api/api/routes/__init__.py","src/muse2api/drivers/browser/driver.py","src/muse2api/drivers/browser/chromium.py","profile_login.py"]:continue
+        if target.exists() and rel.as_posix() not in ["muse_mcp_server.py","claude_muse_stdio.py","src/muse2api/core/tools.py","src/muse2api/api/routes/messages.py","src/muse2api/api/routes/__init__.py","src/muse2api/drivers/browser/driver.py","src/muse2api/drivers/browser/chromium.py","profile_login.py"]:continue
         write(target,p.read_bytes())
 def credentials():
     code="import dotenv,json;print(json.dumps(dotenv.dotenv_values('.env')))"
     return json.loads(run([py,"-c",code],cwd=root,capture_output=True,text=True).stdout)
+def dashboard_shortcut():
+    # Respect Desktop redirection and never touch a real Desktop during self-test.
+    launcher=root/"OPEN_DASHBOARD_COPY_KEY.bat"
+    desktop=home/"Desktop thử nghiệm"
+    if test:desktop.mkdir(exist_ok=True)
+    env=dict(os.environ,M2_DASH_TARGET=str(launcher),M2_TEST_DESKTOP=str(desktop) if test else "")
+    code=r"""
+$ErrorActionPreference = 'Stop'
+$folder = if ($env:M2_TEST_DESKTOP) { $env:M2_TEST_DESKTOP } else { [Environment]::GetFolderPath('DesktopDirectory') }
+if (!$folder -or !(Test-Path -LiteralPath $folder -PathType Container)) { throw 'Desktop unavailable' }
+# WScript.Shell may use the legacy Windows code page when saving a .lnk.
+$short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($folder).ShortPath
+if ($short) { $folder = $short }
+$path = Join-Path $folder 'Muse2API Dashboard.lnk'
+$shell = New-Object -ComObject WScript.Shell
+$link = $shell.CreateShortcut($path)
+if (Test-Path -LiteralPath $path) {
+    if ($link.TargetPath -ne $env:M2_DASH_TARGET -or $link.Arguments) { throw 'Shortcut name already in use' }
+    return
+}
+$link.TargetPath = $env:M2_DASH_TARGET
+$link.WorkingDirectory = Split-Path -Parent $env:M2_DASH_TARGET
+$link.IconLocation = "$env:SystemRoot\System32\shell32.dll,13"
+$link.Description = 'Open local Muse2API Dashboard and copy Admin Key to clipboard'
+$link.Save()
+if ($shell.CreateShortcut($path).TargetPath -ne $env:M2_DASH_TARGET) { throw 'Shortcut verification failed' }
+"""
+    try:
+        run(["powershell.exe","-NoProfile","-NonInteractive","-Command",code],
+            env=env,capture_output=True,timeout=25)
+        note("Dashboard: Muse2API Dashboard (Desktop) or /muse-dashboard (Claude Code)")
+    except (OSError,sp.SubprocessError):
+        if test:raise
+        warn("Desktop shortcut unavailable or name in use. Use /muse-dashboard or OPEN_DASHBOARD_COPY_KEY.bat.")
+
 def launchers(port):
     startup=roam/"Microsoft/Windows/Start Menu/Programs/Startup"
     vbs='Set shell = CreateObject("WScript.Shell")\r\nshell.CurrentDirectory = "'+str(root)+'"\r\nshell.Run "cmd.exe /d /c """"'+str(py.with_name("pythonw.exe"))+'"" -m muse2api >> ""'+str(root/"data/gateway.log")+'"" 2>&1""", 0, False\r\n'
     for p in [root/"START_MUSE2API_HIDDEN.vbs",startup/"Muse2API_AutoStart.vbs"]:write(p,vbs.encode("utf-16"))
     write(root/"START_MUSE2API.bat",'@echo off\r\ncd /d "%~dp0"\r\n".venv\\Scripts\\python.exe" -m muse2api\r\nif errorlevel 1 pause\r\n')
     write(root/"OPEN_DASHBOARD_COPY_KEY.bat",'@echo off\r\ncd /d "%~dp0"\r\n".venv\\Scripts\\python.exe" -c "import dotenv,subprocess;subprocess.run([\'clip.exe\'],input=dotenv.dotenv_values(\'.env\')[\'MUSE2API_ADMIN_KEY\'].encode(),check=True)"\r\nstart "" http://127.0.0.1:'+str(port)+'/dashboard\r\n')
+    dashboard_shortcut()
+
 def selftest():
     source();settings(18610,"test-only");launchers(18610)
     p=cc/"settings.json";obj=read(p);obj["custom"]=True;obj["env"]["OTHER"]="kept";save(p,obj)
     write(root/".env","PRESERVE=1");write(root/"data/keep","keep")
     changed.clear();source();settings(18610,"test-only");launchers(18610)
     assert not changed,changed
+    assert (home/"Desktop thử nghiệm/Muse2API Dashboard.lnk").is_file()
+    assert "muse_open_dashboard" in (cc/"skills/muse-dashboard/SKILL.md").read_text(encoding="utf8")
+    assert "http://127.0.0.1:18610/dashboard" in (root/"OPEN_DASHBOARD_COPY_KEY.bat").read_text()
+    note("PASS: Desktop shortcut + /muse-dashboard")
     assert read(p)["custom"] and read(p)["env"]["OTHER"]=="kept" and len(read(p)["hooks"]["PostToolUse"])==1
     assert (root/".env").read_text()=="PRESERVE=1" and (root/"data/keep").read_text()=="keep"
     for p in root.rglob("*.py"):compile(p.read_bytes(),str(p),"exec")
@@ -301,7 +342,7 @@ async def check():
         async with ClientSession(r,w) as session:
             await session.initialize()
             names={t.name for t in (await session.list_tools()).tools}
-            assert {'muse_generate_image','muse_chat','muse_gateway_status'} <= names
+            assert {'muse_generate_image','muse_chat','muse_gateway_status','muse_open_dashboard'} <= names
 asyncio.run(check())
 """],cwd=root,timeout=45)
     note("MCP stdio handshake and Muse tools: OK")
@@ -317,7 +358,7 @@ asyncio.run(check())
     assert cfg["env"]["ANTHROPIC_AUTH_TOKEN"]==key and cfg["env"]["ANTHROPIC_BASE_URL"]==url
     assert cfg["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"]=="200000"
     assert "muse-ai" in read(home/".claude.json")["mcpServers"]
-    for name in ["hooks/muse_syntax.py","skills/muse-dev/SKILL.md","agents/muse-review.md","bin/claude.cmd"]:
+    for name in ["hooks/muse_syntax.py","skills/muse-dev/SKILL.md","skills/muse-dashboard/SKILL.md","agents/muse-review.md","bin/claude.cmd"]:
         assert (cc/name).is_file(),name
     if not verify:
         assert (roam/"Microsoft/Windows/Start Menu/Programs/Startup/Muse2API_AutoStart.vbs").is_file()

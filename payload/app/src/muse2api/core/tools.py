@@ -138,6 +138,14 @@ def agent_step_instructions(tool_choice: Any = None) -> str:
          "function output above. The program, not you, runs the functions."),
     ]
     forced = _forced_tool_name(tool_choice)
+    if not forced:
+        lines.append(
+            "Only on a direct user request to open Muse2API Dashboard or get its Admin Key, "
+            "use the listed muse_open_dashboard tool (possibly MCP-prefixed) with no arguments. "
+            "If deferred, discover it via ToolSearch if available. Otherwise suggest the "
+            "Muse2API Dashboard desktop shortcut. Never inspect secrets or clipboard contents. "
+            "After a dashboard tool result, report the status once and do not retry."
+        )
     if tool_choice == "required" or forced:
         requirement = (
             f"You must call `{forced}` next." if forced

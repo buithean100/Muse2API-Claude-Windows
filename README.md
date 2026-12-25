@@ -10,6 +10,39 @@ Bộ cài cộng đồng dành cho Windows 11, kết nối Claude Desktop và Cl
 4. Đăng nhập Muse trong cửa sổ trình duyệt riêng. Chờ bảng kết quả cuối cùng. Nếu gặp dấu đỏ, xem tên bước và thông báo ngay phía trên.
 5. Trong Claude Desktop, chọn **Code → Choose folder** và mở `%USERPROFILE%\Documents\Claude-Projects` hoặc thư mục dự án mong muốn. Chạy lệnh trong đúng thư mục chứa tệp.
 
+## Lấy Admin Key và đăng nhập Dashboard
+
+Thực hiện trên máy đã cài Muse2API, bằng tài khoản Windows dùng khi cài đặt. Windows tự thay `%USERPROFILE%` bằng đường dẫn thư mục cá nhân của bạn.
+
+### Cách nhanh nhất
+
+1. Nhấn **Windows + R**, dán lệnh sau rồi nhấn **Enter**.
+
+   ```text
+   "%USERPROFILE%\muse2api\OPEN_DASHBOARD_COPY_KEY.bat"
+   ```
+
+2. Tệp BAT tự sao chép Admin Key vào bộ nhớ tạm và mở Dashboard trong trình duyệt.
+3. Nếu thấy màn hình **Sign in**, bấm vào ô **Admin key**, nhấn **Ctrl + V** rồi chọn **Sign in**.
+
+### Cách lấy khóa thủ công
+
+1. Nhấn **Windows + R**, nhập lệnh sau rồi nhấn **Enter**.
+
+   ```text
+   notepad "%USERPROFILE%\muse2api\.env"
+   ```
+
+2. Tìm dòng `MUSE2API_ADMIN_KEY=`. Chỉ sao chép giá trị sau dấu `=`.
+3. Mở [Dashboard trên máy của bạn](http://127.0.0.1:18610/dashboard), dán khóa vào ô **Admin key** rồi chọn **Sign in**. Nếu đã đổi cổng, thay `18610` bằng giá trị `MUSE2API_PORT` trong tệp `.env`.
+
+> **Giữ kín Admin Key.** Bộ cài tạo khóa riêng cho mỗi lần cài mới. Đừng chia sẻ khóa, tệp `.env` hoặc ảnh chụp có chứa khóa.
+
+### Nếu không đăng nhập được
+
+- **Admin key is incorrect.** Chạy lại tệp BAT ở trên và dán ngay vào ô **Admin key**. Dùng `MUSE2API_ADMIN_KEY` của máy này. Khóa `MUSE2API_API_KEY` dùng cho Claude Code và các ứng dụng gọi API.
+- **Trình duyệt báo từ chối kết nối.** Nếu gateway chưa chạy, nhấn **Windows + R**, nhập `"%USERPROFILE%\muse2api\START_MUSE2API.bat"` rồi nhấn **Enter**. Giữ cửa sổ đó mở và tải lại Dashboard.
+
 ## Những thay đổi trên máy
 
 - Thư mục ứng dụng mặc định là `%USERPROFILE%\muse2api`. Gateway dùng địa chỉ cục bộ `127.0.0.1:18610` theo mặc định. Bộ cài tạo mục khởi động cùng Windows `Muse2API_AutoStart.vbs`.

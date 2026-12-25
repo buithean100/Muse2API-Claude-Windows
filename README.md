@@ -6,9 +6,37 @@ Bộ cài cộng đồng dành cho Windows 11, kết nối Claude Desktop và Cl
 
 1. Tải file **Muse2API_FIX_PYTHON_VERIFY_Claude_Win11.bat** và **SHA256SUMS.txt** từ [bản phát hành](https://github.com/buithean100/Muse2API-Claude-Windows/releases/latest). Hoặc tự dựng từ mã nguồn bên dưới.
 2. Mở PowerShell trong thư mục tải về và đối chiếu kết quả của `Get-FileHash .\Muse2API_FIX_PYTHON_VERIFY_Claude_Win11.bat` với SHA256SUMS.txt.
-3. Nhấp đúp file BAT. Cần Internet và Windows PowerShell. Bộ cài sẽ thử bổ sung WinGet, Python và các thành phần còn thiếu. Windows có thể yêu cầu xác nhận quyền cài đặt.
+3. Nhấp đúp file BAT. Cần Internet và Windows PowerShell. Bộ cài sẽ thử bổ sung WinGet, Python và các thành phần còn thiếu. Windows có thể yêu cầu xác nhận quyền cài đặt. Khi thấy **Chọn ổ**, gõ `ALL` để dùng mọi ổ cục bộ hiện có hoặc nhấn Enter để giữ nguyên phạm vi truy cập.
 4. Đăng nhập Muse trong cửa sổ trình duyệt riêng. Chờ bảng kết quả cuối cùng. Nếu gặp dấu đỏ, xem tên bước và thông báo ngay phía trên.
 5. Trong Claude Desktop, chọn **Code → Choose folder** và mở `%USERPROFILE%\Documents\Claude-Projects` hoặc thư mục dự án mong muốn. Chạy lệnh trong đúng thư mục chứa tệp.
+
+## Tìm và sửa tệp trên nhiều ổ đĩa (từ v1.2.0)
+
+**Quyền áp dụng cho mọi dự án Claude Code của tài khoản Windows hiện tại.** Claude có thể gửi nội dung tệp đã đọc tới Muse. Chỉ chọn ổ mà bạn được phép chia sẻ dữ liệu. Nếu chỉ cần làm việc trong một thư mục, giữ nguyên quyền và dùng **Choose folder**.
+
+| Nhập ở dòng **Chọn ổ** | Phạm vi |
+|---|---|
+| `ALL` | Tất cả ổ cục bộ có ký tự ổ tại thời điểm cấu hình, gồm cả USB và ổ RAM |
+| `C,D` hoặc `D:` | Chỉ thêm các ổ được chọn. Ổ mạng đã ánh xạ và ổ quang cần nhập riêng bằng ký tự ổ |
+| Enter | Giữ nguyên quyền hiện tại |
+| `NONE` | Gỡ các ổ do bộ cài thêm, giữ các thư mục và ổ đã được người dùng cấu hình từ trước |
+
+Sau khi cài, mở **phiên Claude Code mới** và thử một trong các yêu cầu sau.
+
+- `/muse-files Tìm file snake_game.py trên tất cả ổ đã chọn và liệt kê đường dẫn. Chưa sửa gì.`
+- `/muse-files Tìm file ghi-chu.txt trên ổ D, sửa lỗi chính tả và đọc lại để kiểm tra. Nếu trùng tên thì hỏi tôi trước.`
+
+Bộ cài cập nhật `permissions.additionalDirectories` trong `%USERPROFILE%\.claude\settings.json` và giữ nguyên chế độ xác nhận của Claude Code. Tệp bị khóa, bị bỏ qua khi tìm kiếm hoặc bị giới hạn bởi Windows vẫn có thể không truy cập được. Việc sửa tài liệu Office và tệp nhị phân cần công cụ phù hợp.
+
+### Đổi ổ hoặc thêm tính năng này vào bản cũ
+
+Nếu đã cài Muse2API, tải [file BAT mới nhất](https://github.com/buithean100/Muse2API-Claude-Windows/releases/latest/download/Muse2API_FIX_PYTHON_VERIFY_Claude_Win11.bat) và kiểm tra mã SHA-256. Mở PowerShell trong thư mục tải về rồi chạy lệnh sau để cập nhật riêng `/muse-files`, không cần cài lại hoặc đăng nhập Muse.
+
+```powershell
+.\Muse2API_FIX_PYTHON_VERIFY_Claude_Win11.bat --drives
+```
+
+Lựa chọn mới thay thế các ổ bộ cài đã thêm. Mở phiên mới để nhận thay đổi. Quyền gắn với **ký tự ổ** nên một USB khác dùng cùng ký tự có thể nhận cùng quyền. Khi gắn ổ mới có ký tự khác, chạy lại `--drives`. Chế độ `--silent` không tự mở rộng quyền.
 
 ## Lấy Admin Key và đăng nhập Dashboard
 

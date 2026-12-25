@@ -71,4 +71,5 @@ extras/agents/muse-review.md
 extras/hooks/muse_syntax.py
 extras/skills/muse-dashboard/SKILL.md
 extras/skills/muse-dev/SKILL.md
+extras/skills/muse-files/SKILL.md
 install.py

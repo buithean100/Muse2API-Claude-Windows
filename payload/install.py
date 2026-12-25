@@ -4,7 +4,7 @@ from pathlib import Path as P
 from datetime import datetime
 bundle=P(__file__).parent
 mode=os.environ.get("M2MODE","").lower()
-if mode not in ("","--verify","--self-test","--silent","--chat-test"): sys.exit("Use --verify, --self-test, --silent or --chat-test")
+if mode not in ("","--verify","--self-test","--silent","--chat-test","--drives"): sys.exit("Use --verify, --self-test, --silent, --chat-test or --drives")
 test=mode=="--self-test"
 verify=mode in ("--verify","--chat-test")
 silent=mode=="--silent" or os.getenv("MUSE2API_NONINTERACTIVE")=="1"
@@ -67,6 +67,9 @@ def show(s):
         badge(s.endswith("True"),"Tài khoản Muse đang hoạt động" if s.endswith("True") else "Chưa có tài khoản Muse hoạt động")
     elif not s.startswith("PASS:"):print("     "+s,flush=True)
 def summary(code):
+    if mode=="--drives":
+        badge(not code,"Cấu hình /muse-files")
+        return
     if code and current and code!=2:states[current]=False
     end_step()
     paint("\n  =====================================================",11)
@@ -139,10 +142,76 @@ def cli():
     files=list((local/"Claude-3p/claude-code").glob("*/*/claude.exe"))
     if files:return max(files,key=lambda p:p.stat().st_mtime)
     return shutil.which("claude.exe")
-def settings(port,key):
+file_skill=P("skills/muse-files/SKILL.md")
+drive_state=root/"muse-files.json"
+
+def windows_drives():
+    """Enumerate letters without opening files or probing network share contents."""
+    import ctypes
+    kernel=ctypes.windll.kernel32
+    mask=kernel.GetLogicalDrives()
+    return {chr(65+i):kernel.GetDriveTypeW(chr(65+i)+":\\")
+            for i in range(26) if mask & (1<<i)}
+
+def select_drives(answer,drives):
+    # GetDriveTypeW: removable, fixed, network, optical, RAM disk.
+    answer=answer.strip().upper()
+    if not answer:return None
+    if answer=="NONE":return []
+    if answer=="ALL":return [k for k,v in drives.items() if v in (2,3,6)]
+    parts=re.split(r"[,;\s]+",answer)
+    if not all(re.fullmatch("[A-Z]:?",x) and drives.get(x[0]) in (2,3,4,5,6) for x in parts):
+        raise ValueError("Invalid drive list")
+    return list(dict.fromkeys(x[0] for x in parts))
+
+def ask_drives():
+    if silent or not sys.stdin.isatty():
+        if mode=="--drives":raise RuntimeError("Run --drives in an interactive Windows terminal")
+        return None
+    drives=windows_drives()
+    local_letters=select_drives("ALL",drives)
+    paint("\n  /muse-files  |  Quyền tìm và sửa tệp trong mọi dự án Claude Code",11)
+    print("  Ổ cục bộ và USB (ALL):",", ".join(local_letters) or "—")
+    other=[k for k,v in drives.items() if v in (4,5)]
+    if other:print("  Ổ mạng / quang (chọn riêng bằng chữ cái):",", ".join(other))
+    print("  Claude có thể gửi nội dung đã đọc tới Muse. Quyền áp dụng theo ký tự ổ,")
+    print("  kể cả khi đổi USB. Chỉ chọn ổ được phép chia sẻ. Giữ nguyên chế độ xác nhận.")
+    print("  ALL = tất cả ổ cục bộ hiện tại | C,D = chọn ổ | Enter = giữ nguyên")
+    print("  NONE = gỡ các ổ do bộ cài thêm. Lựa chọn mới thay thế lựa chọn cũ.")
+    while True:
+        try:return select_drives(input("  Chọn ổ: "),drives)
+        except EOFError:return None
+        except ValueError:paint("  Hãy nhập ALL, NONE, Enter hoặc các chữ cái đang có.",14)
+
+def configure_files(choice):
+    path=cc/"settings.json"
+    obj=read(path)
+    perms=obj.get("permissions",{})
+    if not isinstance(perms,dict):raise ValueError("Invalid permissions in Claude settings")
+    dirs=perms.get("additionalDirectories",[])
+    if not isinstance(dirs,list) or not all(isinstance(v,str) for v in dirs):
+        raise ValueError("Invalid permissions.additionalDirectories")
+    if choice is not None:
+        # Never remove arbitrary folders or pre-existing user-managed roots.
+        managed=read(drive_state).get("added",[])
+        previous={v for v in managed if isinstance(v,str) and re.fullmatch(r"[A-Z]:\\",v)}
+        keep=[v for v in dirs if v not in previous]
+        added=[str(P(k+":/")) for k in choice if P(k+":/") not in map(P,keep)]
+        if dirs!=keep+added:
+            obj.setdefault("permissions",{})["additionalDirectories"]=keep+added
+            save(path,obj)
+        save(drive_state,{"added":added})
+        dirs=keep+added
+    letters=sorted({v[0].upper() for v in dirs if re.fullmatch(r"[A-Za-z]:[\\/]+",v)})
+    roots=", ".join(k+":/" for k in letters)
+    template=(bundle/"extras"/file_skill).read_text(encoding="utf8")
+    write(cc/file_skill,template.replace("{{DRIVE_ROOTS}}",roots or "none"))
+    note("/muse-files: "+(roots or "no additional drive roots"))
+
+def settings(port,key,choice=None):
     base="http://127.0.0.1:"+str(port)
     for p in (bundle/"extras").rglob("*"):
-        if p.is_file():write(cc/p.relative_to(bundle/"extras"),p.read_bytes())
+        if p.is_file() and p!=bundle/"extras"/file_skill:write(cc/p.relative_to(bundle/"extras"),p.read_bytes())
     path=cc/"settings.json";obj=read(path);env=obj.setdefault("env",{})
     env.update(ANTHROPIC_BASE_URL=base,ANTHROPIC_AUTH_TOKEN=key,CLAUDE_CODE_AUTO_COMPACT_WINDOW="200000",ENABLE_TOOL_SEARCH="true",CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY="1")
     for k in ["ANTHROPIC_MODEL","ANTHROPIC_DEFAULT_OPUS_MODEL","ANTHROPIC_DEFAULT_SONNET_MODEL","ANTHROPIC_DEFAULT_HAIKU_MODEL"]:env.setdefault(k,"auto")
@@ -154,6 +223,7 @@ def settings(port,key):
     if not any("muse_syntax.py" in json.dumps(x) for x in hooks):
         hooks.append({"matcher":"^(Edit|Write)$","hooks":[{"type":"command","command":f'"{P(sys.executable).as_posix()}" -I "{hook.as_posix()}"',"timeout":10}]})
     save(path,obj)
+    configure_files(choice)
     server={"command":str(py),"args":[str(root/"claude_muse_stdio.py")],"env":{"MUSE2API_URL":base}}
     for p in [roam/"Claude/claude_desktop_config.json",local/"Claude-3p/claude_desktop_config.json",local/"Claude-Data/claude_pzs8sxrjxfjjc/claude_desktop_config.json",home/".claude.json"]:
         obj=read(p);servers=obj.setdefault("mcpServers",{})
@@ -249,12 +319,46 @@ def selftest():
     note("PASS: Desktop shortcut + /muse-dashboard")
     assert read(p)["custom"] and read(p)["env"]["OTHER"]=="kept" and len(read(p)["hooks"]["PostToolUse"])==1
     assert (root/".env").read_text()=="PRESERVE=1" and (root/"data/keep").read_text()=="keep"
+    assert (cc/file_skill).is_file() and "permissions" not in read(p)
+    assert "none" in (cc/file_skill).read_text(encoding="utf8")
+    drives={"C":3,"E":2,"N":4,"O":5,"R":6,"Z":1}
+    assert select_drives("all",drives)==["C","E","R"]
+    assert select_drives(" c:,E,e n o ",drives)==["C","E","N","O"]
+    assert select_drives("",drives) is None
+    for invalid in ["Z","A","C,unknown","D:/private","*"]:
+        try:select_drives(invalid,drives)
+        except ValueError:continue
+        raise AssertionError(invalid)
+    initial={"defaultMode":"default","deny":["Read(./private/**)"],
+             "additionalDirectories":["c:/","E:/Tài liệu"]}
+    obj=read(p)
+    obj["permissions"]=initial
+    save(p,obj)
+    settings(18610,"test-only",select_drives("ALL",drives))
+    assert read(p)["permissions"]["additionalDirectories"]==["c:/","E:/Tài liệu","E:\\","R:\\"]
+    assert read(drive_state)["added"]==["E:\\","R:\\"]
+    assert "C:/, E:/, R:/" in (cc/file_skill).read_text(encoding="utf8")
+    changed.clear()
+    configure_files(None)
+    configure_files(select_drives("ALL",drives))
+    assert not changed,changed
+    configure_files(["N"])
+    assert read(p)["permissions"]["additionalDirectories"]==["c:/","E:/Tài liệu","N:\\"]
+    configure_files(select_drives("NONE",drives))
+    assert read(p)==obj and read(drive_state)["added"]==[]
+    badge(True,"/muse-files: ALL, chọn ổ, giữ nguyên, gỡ quyền và bảo toàn cấu hình")
     for p in root.rglob("*.py"):compile(p.read_bytes(),str(p),"exec")
     run([sys.executable,"-c","import ast,pathlib; [ast.parse(p.read_bytes()) for p in pathlib.Path('.').rglob('*.py')]"],cwd=root)
     note("PASS: clean deployment + repeat run + preserve config/data + Python syntax")
 def main():
     if test:return selftest()
+    if mode=="--drives":
+        if not (root/"pyproject.toml").is_file() or not (cc/"settings.json").is_file():
+            raise RuntimeError("Install Muse2API first")
+        configure_files(ask_drives())
+        return
     if not verify:
+        choice=ask_drives()
         root.mkdir(parents=True,exist_ok=True)
         lock=(root/".setup.lock").open("a+b")
         lock.seek(0);msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
@@ -312,7 +416,7 @@ def main():
         if first_login:
             note("Dang nhap Muse trong cua so rieng. Khong can sao chep cookie.")
             run([py,"-X","utf8","profile_login.py"],cwd=root,timeout=1300)
-        settings(port,key);launchers(port)
+        settings(port,key,choice);launchers(port)
         note("Changed files: "+str(len(changed))+" ; backups if needed: "+str(back))
     note("6/7 Check local gateway and Claude Code")
     if not verify:
@@ -358,7 +462,7 @@ asyncio.run(check())
     assert cfg["env"]["ANTHROPIC_AUTH_TOKEN"]==key and cfg["env"]["ANTHROPIC_BASE_URL"]==url
     assert cfg["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"]=="200000"
     assert "muse-ai" in read(home/".claude.json")["mcpServers"]
-    for name in ["hooks/muse_syntax.py","skills/muse-dev/SKILL.md","skills/muse-dashboard/SKILL.md","agents/muse-review.md","bin/claude.cmd"]:
+    for name in ["hooks/muse_syntax.py","skills/muse-dev/SKILL.md","skills/muse-dashboard/SKILL.md","skills/muse-files/SKILL.md","agents/muse-review.md","bin/claude.cmd"]:
         assert (cc/name).is_file(),name
     if not verify:
         assert (roam/"Microsoft/Windows/Start Menu/Programs/Startup/Muse2API_AutoStart.vbs").is_file()
